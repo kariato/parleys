@@ -1,0 +1,119 @@
+Metal-friendly TTS + chatbot you can run on a Mac mini (M-series, including M4). I’m picking a model that’s proven lightweight, open-source, and easy to run on Apple Silicon.
+
+1) Model choice (works great on Mac + Metal)
+
+Use: parler-tts/parler-tts-mini-v1 (Hugging Face). It’s a compact, high-quality TTS that generates waveforms directly (no separate vocoder), ships with a simple API, and runs via PyTorch on mps (Metal) just like other Transformers models. The model card includes ready-to-run code and performance tips. 
+Hugging Face
+
+Notes
+• You can steer voice/style with a natural-language “voice description” (e.g., “a calm female voice, American accent, studio recording”). 
+Hugging Face
+
+• There’s also a fine-tuned single-speaker “Jenny” variant if you want a consistent Irish female voice: parler-tts/parler-tts-mini-jenny-30H (just say “Jenny” in the description or switch the model id). 
+Hugging Face
+
+• Gradio has a guide showing Parler-TTS in an audio pipeline; we’ll adapt that idea here. 
+Gradio
+
+You’ll get a Gradio UI with a Chatbot and an audio player. Type a message; the chatbot answers, and the TTS reads the assistant’s reply aloud. You can switch between the general Mini v1 model and the Jenny voice, and tweak the voice description live.
+
+Why this setup
+
+Metal-friendly: Runs via PyTorch on mps; Parler-TTS provides direct waveform generation with a simple API. 
+Hugging Face
+
+Quality + speed: Designed for fast inference and controllable prosody; Gradio docs showcase Parler-TTS in end-to-end audio apps. 
+Hugging Face
+Gradio
+
+Fully open: Apache-2.0 license and active repo. 
+Hugging Face
+
+If you prefer a fixed signature voice by default, set tts_model_id="parler-tts/parler-tts-mini-jenny-30H" and keep “Jenny” in your style prompt. 
+Hugging Face
+
+Troubleshooting (quick hits)
+
+If soundfile fails to install: brew install libsndfile, then pip install soundfile.
+
+If some ops fall back to CPU on MPS, that’s normal; leave PYTORCH_ENABLE_MPS_FALLBACK=1 on.
+
+If the chat backend isn’t configured, the app will echo your input so you can still test TTS locally.
+
+Want me to adapt this to use your OpenRouter defaults, add voice cloning, or stream audio as it’s generated? I can fold that in.
+Heck yeah—let’s upgrade your class with:
+
+OpenRouter-first chat config (falls back to OpenAI or local echo)
+
+Optional voice cloning (Coqui XTTS v2) from a short reference audio
+
+Streaming text and streaming audio: as tokens arrive, we speak sentence-by-sentence so you hear it while the bot is still thinking
+
+Below is a drop-in replacement for your script. It keeps Parler-TTS (fast, Metal-friendly) and adds a second backend (XTTS v2) for cloning. You can switch in the UI.
+
+How the new features work
+
+OpenRouter-first: if OPENAI_BASE_URL=https://openrouter.ai/api/v1 is set, the class defaults to openrouter/auto. Otherwise it uses OpenAI or a local echo.
+
+Voice cloning (XTTS v2): upload or record a short reference sample in the UI. Pick TTS backend = xtts, and the assistant will imitate that voice. If you leave the reference empty, XTTS uses its default voice.
+
+Streaming text & audio:
+
+We call the chat API with stream=True and buffer tokens.
+
+As soon as a sentence completes (roughly by punctuation), we synthesize that sentence and write a small WAV.
+
+The UI updates the Audio component to the latest chunk so you hear the answer while it’s being generated.
+
+When generation ends, we do a quick non-stream call to capture the final text for a clean chat transcript (optional but tidy).
+
+Note: Neither Parler-TTS nor XTTS produce native audio streams; we simulate streaming by TTS’ing sentence-by-sentence and swapping small WAVs. It’s surprisingly responsive in practice on an M-series Mac.
+
+Optional tweaks
+
+Faster first token to voice: lower chunk_ms (smaller audio file chunks) or split on shorter clauses (comma/semicolon).
+
+Stable voice timbre: keep Parler and stick with one consistent description or switch to Jenny (parler-tts/parler-tts-mini-jenny-30H) for a fixed signature voice.
+
+Latency: Parler is generally faster than XTTS on M-series. Use Parler for general use; switch to XTTS only when cloning matters.
+
+If you want truly continuous audio (WebAudio stream, not “latest WAV swap”), I can add a minimal front-end snippet to buffer & append PCM chunks for smooth playback.
+
+You said:
+truly continuous audio
+ChatGPT said:
+Thought for 50s
+
+Awesome—let’s make the audio truly continuous.
+
+Below is a turn-key, continuous audio version that:
+
+streams text (token-by-token) from an OpenAI-compatible backend (OpenRouter/OpenAI),
+
+synthesizes speech on the fly (Parler-TTS for Metal, XTTS v2 for cloning),
+
+and pushes PCM frames over a WebSocket to the browser, where a tiny WebAudio AudioWorklet plays them seamlessly (no “replace WAV” hacks).
+
+It’s still one class + a Gradio UI, but we mount that inside a FastAPI app so we can add a /audio-stream WebSocket endpoint for continuous playback.
+
+Notes & tuning
+
+Backends
+
+Parler-TTS (default): fastest on Apple Silicon/Metal; style with the “Parler voice description”.
+
+XTTS v2: pick for voice cloning; upload/record a short sample in the UI.
+
+Latency knobs:
+
+frame_ms (default 20 ms) controls how small the streamed frames are—smaller = lower latency, slightly higher CPU.
+
+Sentence segmentation is the main pacing limiter. You can make it more aggressive (split on commas/semicolons) if you want earlier audio starts.
+
+Sample rate:
+
+TTS outputs at 24 kHz; the client resamples to your browser’s AudioContext.sampleRate with simple linear interpolation. If you want sharper quality, you can swap in a polyphase resampler later.
+
+Safari/iOS: you must click Connect Audio before first playback (autoplay policy).
+
+Security: this PoC broadcasts to all connected clients. If you need per-session isolation, add an auth token or a random path per user and point the player to it.

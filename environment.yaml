@@ -1,0 +1,28 @@
+name: metal-tts
+channels:
+  - conda-forge
+dependencies:
+  - python >=3.10,<3.13
+  - pip
+  # Core scientific stack
+  - numpy
+  - soundfile          # pulls libsndfile from conda-forge
+  - pytorch            # Apple Silicon build with MPS/Metal support
+  - torchvision
+  # Web/UI
+  - fastapi
+  - uvicorn
+  - gradio
+  # Hugging Face + transformers
+  - transformers
+  - huggingface_hub
+  # OpenAI-compatible client
+  - openai
+  # (Optional) Dev & CLI niceties
+  - ipython
+  - jupyterlab
+  - pip:
+      # Parler-TTS currently installs best via pip from GitHub
+      - git+https://github.com/huggingface/parler-tts.git
+      # Coqui TTS (XTTS v2 for voice cloning)
+      - TTS
